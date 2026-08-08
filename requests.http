@@ -1,0 +1,47 @@
+### Requires the "REST Client" VS Code extension (humao.rest-client)
+### Click "Send Request" above any block below to try it directly in VS Code.
+
+@baseUrl = http://localhost:8000
+@apiKey = change-me-in-production
+
+### Health check
+GET {{baseUrl}}/health
+
+### Ingest a file (adjust the file path)
+POST {{baseUrl}}/ingest/file
+Authorization: Bearer {{apiKey}}
+Content-Type: multipart/form-data; boundary=----RagBoundary
+
+------RagBoundary
+Content-Disposition: form-data; name="namespace"
+
+default
+------RagBoundary
+Content-Disposition: form-data; name="file"; filename="sample.txt"
+Content-Type: text/plain
+
+< ./data/raw/sample.txt
+------RagBoundary--
+
+### Query
+POST {{baseUrl}}/query
+Authorization: Bearer {{apiKey}}
+Content-Type: application/json
+
+{
+  "question": "What is this document about?",
+  "namespace": "default",
+  "top_k": 5,
+  "use_cache": true
+}
+
+### Namespace stats
+GET {{baseUrl}}/namespaces/default/stats
+Authorization: Bearer {{apiKey}}
+
+### Delete a document (replace doc_id)
+DELETE {{baseUrl}}/documents/REPLACE_WITH_DOC_ID?namespace=default
+Authorization: Bearer {{apiKey}}
+
+### Prometheus metrics
+GET {{baseUrl}}/metrics
