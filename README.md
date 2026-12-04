@@ -6,30 +6,15 @@ rate limiting, observability, and an evaluation harness.
 
 ## Architecture
 
-```
-                        ┌─────────────────────────────────────────────┐
-                        │                FastAPI Layer                │
-                        │   /query  /ingest/file  /documents  /health │
-                        │        auth (bearer) + rate limiting        │
-                        └───────────────────┬───────────────────────-─┘
-                                             │
-                        ┌────────────────────▼────────────────────────┐
-                        │              RAGPipeline (orchestrator)      │
-                        └───┬──────────┬──────────┬──────────┬────────┘
-                            │          │          │          │
-              ┌─────────────▼──┐  ┌────▼─────┐ ┌──▼──────┐ ┌─▼──────────┐
-              │ Ingestion       │  │ Hybrid   │ │ Redis   │ │ Claude     │
-              │ Loader→Chunker  │  │ Retriever│ │ Cache   │ │ Generator  │
-              │                 │  │ (vector +│ │         │ │            │
-              │                 │  │ BM25 +   │ │         │ │            │
-              │                 │  │ rerank)  │ │         │ │            │
-              └────────┬────────┘  └────┬─────┘ └─────────┘ └────────────┘
-                       │                │
-              ┌────────▼────────┐  ┌────▼─────┐
-              │ Embedder         │  │ FAISS +  │
-              │ (sentence-       │  │ BM25     │
-              │ transformers)    │  │ indexes  │
-              └──────────────────┘  └──────────┘
+```mermaid
+flowchart TB
+    Client["Client / IBM watsonx Orchestrate / IBM Bob"] --> API["FastAPI Layer (/query, /ingest/file, /orchestrate/*, /bob/*, /health)"]
+    API --> Auth["Auth & Rate Limiting (API Key + IBM Cloud IAM JWT)"]
+    Auth --> Pipeline["RAGPipeline (Orchestrator)"]
+    Pipeline --> Ingest["Ingestion (Loader -> RecursiveChunker -> Embedder)"]
+    Pipeline --> Hybrid["Hybrid Retriever (FAISS + BM25 + RRF + Cross-Encoder Reranker)"]
+    Pipeline --> Cache["Redis Cache (fails open)"]
+    Pipeline --> Gen["LLM Generator (Anthropic / Ollama / IBM Orchestrate / IBM Bob)"]
 ```
 
 **Retrieval flow**: query → embed → [FAISS vector search + BM25 keyword search in
@@ -150,6 +135,20 @@ change chunking, retrieval weights, or prompts.
 ```bash
 pytest tests/ -v
 ```
+
+## IBM Enterprise Integrations
+
+- **IBM Cloud IAM** (`src/ibm/iam_client.py`, `src/api/security.py`):
+  - Outbound `IBMIAMClient` exchanges `IBM_CLOUD_API_KEY` for cached Bearer tokens.
+  - Inbound `IBMIAMTokenVerifier` validates RS256 JWTs against IBM Cloud JWKS with optional account & scope enforcement (`AUTH_MODE=api_key|ibm_iam|hybrid`).
+  - `GET /iam/whoami` inspects the authenticated caller identity.
+- **IBM watsonx Orchestrate** (`src/ibm/watson_orchestrate.py`, `src/api/ibm_router.py`):
+  - `GET /orchestrate/skills/openapi.json` serves an OpenAPI 3.0.3 custom skill spec with IBM IAM OAuth2 security schemes.
+  - `POST /orchestrate/query` and `POST /orchestrate/ingest` expose Orchestrate-ready skill endpoints.
+  - `POST /orchestrate/delegate` invokes outbound watsonx Orchestrate agents enriched with RAG context.
+- **IBM Bob** (`src/ibm/ibm_bob.py`, `src/api/ibm_router.py`):
+  - `POST /bob/assist` supports `ask`, `plan`, and `agent` modes with `BobSecurityScanner` secret redaction & risky-pattern governance checks.
+  - `GET /bob/mcp/tools` exposes MCP-compatible tool descriptors for Bob IDE / Bob Shell.
 
 ## Tuning knobs (all in `.env` / `src/config.py`)
 
