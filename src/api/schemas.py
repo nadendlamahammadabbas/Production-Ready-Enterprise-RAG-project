@@ -1,0 +1,93 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class QueryRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+    namespace: str = Field(default="default")
+    top_k: int | None = Field(default=None, ge=1, le=20)
+    use_cache: bool = Field(default=True)
+
+
+class SourceRef(BaseModel):
+    index: int
+    filename: str
+    doc_id: str
+    chunk_id: str
+    relevance_score: float
+    text_preview: str
+
+
+class QueryResponse(BaseModel):
+    answer: str
+    sources: list[SourceRef] = []
+    usage: dict = {}
+    cached: bool = False
+
+
+class IngestResponse(BaseModel):
+    documents_ingested: int
+    chunks_indexed: int
+
+
+class DeleteResponse(BaseModel):
+    chunks_removed: int
+
+
+class HealthResponse(BaseModel):
+    status: str
+    version: str
+    ibm_iam_mode: str = "hybrid"
+    ibm_orchestrate_enabled: bool = True
+    ibm_bob_enabled: bool = True
+
+
+# ---------------- IBM Watson Orchestrate ----------------
+
+
+class OrchestrateQueryRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+    namespace: str = Field(default="default")
+    top_k: int | None = Field(default=None, ge=1, le=20)
+
+
+class OrchestrateQueryResponse(BaseModel):
+    answer: str
+    citations: list[str] = []
+    namespace: str
+    cached: bool = False
+
+
+class OrchestrateIngestRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=256)
+    content: str = Field(..., min_length=1)
+    namespace: str = Field(default="default")
+
+
+class OrchestrateDelegateRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    agent_id: str | None = None
+    thread_id: str | None = None
+    namespace: str = Field(default="default")
+    include_rag_context: bool = Field(default=True)
+
+
+# ---------------- IBM Bob ----------------
+
+
+class BobAssistRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=4000)
+    mode: Literal["ask", "plan", "agent"] = Field(default="ask")
+    namespace: str = Field(default="default")
+    ecosystem: str | None = Field(default=None, description="e.g. java, python, zos, ibmi")
+    top_k: int | None = Field(default=None, ge=1, le=20)
+
+
+class BobAssistResponse(BaseModel):
+    mode: str
+    answer: str
+    sources: list[SourceRef] = []
+    usage: dict = {}
+    backend: str
+    security_scan: dict = {}
