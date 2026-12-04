@@ -1,0 +1,156 @@
+"""
+Top-level orchestrator. This is the single entry point the API layer
+(and tests, and batch scripts) call into — it wires ingestion, indexing,
+retrieval, caching, and generation together.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from src.cache.redis_cache import QueryCache
+from src.config import get_settings
+from src.embeddings.embedder import SentenceTransformerEmbedder
+from src.generation.generator_factory import get_generator
+from src.ingestion.chunker import RecursiveChunker
+from src.ingestion.document_loader import Document, DocumentLoader
+from src.monitoring.logger import get_logger
+from src.monitoring.metrics import (
+    CHUNKS_INDEXED,
+    DOCUMENTS_INGESTED,
+    INGESTION_ERRORS,
+    QUERY_COUNT,
+    QUERY_LATENCY,
+)
+from src.retrieval.retriever import HybridRetriever
+from src.utils.exceptions import RAGBaseException
+from src.vectorstore.bm25_index import BM25Index
+from src.vectorstore.vector_store import FAISSVectorStore
+
+logger = get_logger(__name__)
+
+
+class RAGPipeline:
+    def __init__(self, namespace: str = "default"):
+        self.namespace = namespace
+        self.settings = get_settings()
+
+        self.loader = DocumentLoader()
+        self.chunker = RecursiveChunker()
+        self.embedder = SentenceTransformerEmbedder.get_singleton()
+        self.vector_store = FAISSVectorStore(namespace=namespace)
+        self.bm25_index = BM25Index(namespace=namespace)
+        self.retriever = HybridRetriever(
+            namespace=namespace,
+            vector_store=self.vector_store,
+            bm25_index=self.bm25_index,
+        )
+        self.generator = get_generator()
+        self.cache = QueryCache()
+
+    # ---------------- Ingestion ----------------
+
+    def ingest_file(self, path: str | Path, original_filename: str | None = None) -> dict:
+        try:
+            document = self.loader.load(path, namespace=self.namespace)
+            if original_filename:
+                document.metadata["filename"] = original_filename
+            return self._ingest_documents([document])
+        except RAGBaseException as e:
+            INGESTION_ERRORS.labels(reason=type(e).__name__).inc()
+            logger.error("ingestion_failed", path=str(path), error=str(e))
+            raise
+
+    def ingest_text(self, title: str, content: str, metadata: dict | None = None) -> dict:
+        """Ingest raw text directly (used by Watson Orchestrate & API skills)."""
+        meta = {"filename": title, "file_type": "text", "namespace": self.namespace}
+        if metadata:
+            meta.update(metadata)
+        document = Document(content=content, metadata=meta)
+        return self._ingest_documents([document])
+
+    def ingest_directory(self, dir_path: str | Path) -> dict:
+        documents = self.loader.load_directory(dir_path, namespace=self.namespace)
+        return self._ingest_documents(documents)
+
+    def _ingest_documents(self, documents: list[Document]) -> dict:
+        if not documents:
+            return {"documents_ingested": 0, "chunks_indexed": 0}
+
+        chunks = self.chunker.chunk_documents(documents)
+        if not chunks:
+            logger.warning("no_chunks_produced", num_documents=len(documents))
+            return {"documents_ingested": len(documents), "chunks_indexed": 0}
+
+        texts = [c.text for c in chunks]
+        embeddings = self.embedder.embed_texts(texts)
+
+        self.vector_store.add(chunks, embeddings)
+        self.vector_store.save()
+
+        # BM25 has no incremental add — rebuild from the full current corpus
+        all_chunks = self.vector_store.all_chunks()
+        self.bm25_index.rebuild(all_chunks)
+        self.bm25_index.save()
+
+        # Re-ingestion invalidates cached answers that may now be stale
+        self.cache.invalidate_namespace(self.namespace)
+
+        DOCUMENTS_INGESTED.labels(namespace=self.namespace).inc(len(documents))
+        CHUNKS_INDEXED.labels(namespace=self.namespace).inc(len(chunks))
+
+        logger.info(
+            "ingestion_complete",
+            namespace=self.namespace,
+            documents=len(documents),
+            chunks=len(chunks),
+        )
+        return {"documents_ingested": len(documents), "chunks_indexed": len(chunks)}
+
+    def delete_document(self, doc_id: str) -> dict:
+        removed = self.vector_store.delete_document(doc_id)
+        self.vector_store.save()
+        self.bm25_index.rebuild(self.vector_store.all_chunks())
+        self.bm25_index.save()
+        self.cache.invalidate_namespace(self.namespace)
+        return {"chunks_removed": removed}
+
+    # ---------------- Query ----------------
+
+    def query(self, question: str, top_k: int | None = None, use_cache: bool = True) -> dict:
+        start = time.perf_counter()
+        status = "success"
+        try:
+            if use_cache:
+                cached = self.cache.get(self.namespace, question)
+                if cached is not None:
+                    cached["cached"] = True
+                    return cached
+
+            ranked_chunks = self.retriever.retrieve(question, top_k=top_k)
+
+            if not ranked_chunks:
+                response = {
+                    "answer": "I couldn't find any relevant information in the knowledge base to answer this question.",
+                    "sources": [],
+                    "usage": {},
+                    "cached": False,
+                }
+                return response
+
+            response = self.generator.generate(question, ranked_chunks)
+            response["cached"] = False
+
+            if use_cache:
+                self.cache.set(self.namespace, question, response)
+
+            return response
+
+        except RAGBaseException as e:
+            status = "error"
+            logger.error("query_failed", question=question, error=str(e))
+            raise
+        finally:
+            QUERY_COUNT.labels(namespace=self.namespace, status=status).inc()
+            QUERY_LATENCY.labels(namespace=self.namespace).observe(time.perf_counter() - start)
