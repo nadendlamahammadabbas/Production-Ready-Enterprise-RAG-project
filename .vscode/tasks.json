@@ -1,0 +1,53 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Setup: Create venv + install deps",
+      "type": "shell",
+      "command": "python3 -m venv .venv && . .venv/bin/activate && pip install --upgrade pip && pip install -r requirements.txt",
+      "problemMatcher": []
+    },
+    {
+      "label": "Run: FastAPI dev server",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/uvicorn",
+      "args": ["src.api.main:app", "--reload", "--port", "8000"],
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Run: Redis (docker)",
+      "type": "shell",
+      "command": "docker run -d --name rag-redis -p 6379:6379 redis:7-alpine",
+      "problemMatcher": []
+    },
+    {
+      "label": "Test: Full pytest suite",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/pytest",
+      "args": ["tests/", "-v"],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Ingest: ./data/raw into default namespace",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "args": ["scripts/ingest_cli.py", "--dir", "data/raw", "--namespace", "default"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Docker: Build + run full stack",
+      "type": "shell",
+      "command": "docker compose -f docker/docker-compose.yml up --build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Lint: ruff check",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/ruff",
+      "args": ["check", "src", "tests", "scripts"],
+      "problemMatcher": []
+    }
+  ]
+}

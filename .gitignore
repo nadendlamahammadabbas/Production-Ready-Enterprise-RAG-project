@@ -12,5 +12,7 @@ data/processed/*
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
 *.egg-info/
 .DS_Store
