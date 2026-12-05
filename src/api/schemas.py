@@ -64,6 +64,35 @@ class HealthResponse(BaseModel):
     ibm_bob_enabled: bool = True
 
 
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    conversation_id: str | None = Field(default=None)
+    namespace: str = Field(default="default")
+    top_k: int | None = Field(default=None, ge=1, le=20)
+    use_cache: bool = Field(default=True)
+    filters: dict[str, Any] | None = Field(default=None)
+    enable_multi_query: bool | None = Field(default=None)
+    enable_hyde: bool | None = Field(default=None)
+    answer_style: Literal["auto", "concise", "detailed", "beginner", "expert"] | None = Field(
+        default=None
+    )
+
+
+class FeedbackRequest(BaseModel):
+    conversation_id: str = Field(..., min_length=1)
+    message_id: str = Field(..., min_length=1)
+    rating: Literal[-1, 1]
+    comment: str = Field(default="", max_length=1000)
+
+
+class DocumentSummary(BaseModel):
+    doc_id: str
+    filename: str
+    file_type: str
+    chunk_count: int
+    ingested_at: str = ""
+
+
 # ---------------- IBM Watson Orchestrate ----------------
 
 
