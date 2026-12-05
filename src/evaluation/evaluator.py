@@ -1,19 +1,26 @@
 """
-Lightweight RAG evaluation harness (RAGAS-style metrics, computed via
-LLM-as-judge using Claude itself, plus a cheap embedding-based relevance
-check). Use this to regression-test retrieval/prompt changes against a
-labeled eval set before shipping.
+RAG evaluation harness (RAGAS/DeepEval-style metrics + Golden Dataset CI gate).
+
+Computes:
+  - Retrieval: Hit-Rate@K, MRR (Mean Reciprocal Rank), Context Precision, Context Recall
+  - Generation: Faithfulness, Answer Relevancy
+  - Safety: Refusal Accuracy on unanswerable questions
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import anthropic
 
 from src.config import get_settings
 from src.embeddings.embedder import SentenceTransformerEmbedder
+from src.generation.verifier import FaithfulnessVerifier
+from src.ingestion.chunker import Chunk
 from src.monitoring.logger import get_logger
 from src.pipeline.rag_pipeline import RAGPipeline
 
@@ -23,17 +30,19 @@ logger = get_logger(__name__)
 @dataclass
 class EvalCase:
     question: str
-    expected_answer: str | None = None  # optional gold answer for relevance scoring
-    relevant_doc_ids: list[str] | None = None  # optional gold doc_ids for retrieval precision
+    expected_answer: str | None = None
+    relevant_doc_ids: list[str] | None = None
+    expected_section: str | None = None
+    answerable: bool = True
 
 
 @dataclass
 class EvalResult:
     question: str
     answer: str
-    faithfulness_score: float  # 0-1: is the answer grounded in retrieved context?
-    answer_relevance_score: float  # 0-1: does the answer address the question?
-    retrieval_precision: float | None  # fraction of retrieved docs that were gold-relevant
+    faithfulness_score: float
+    answer_relevance_score: float
+    retrieval_precision: float | None
 
 
 _JUDGE_PROMPT = """You are evaluating a RAG system's output. Given the question, the \
@@ -53,6 +62,127 @@ Answer:
 {answer}
 
 Respond ONLY with valid JSON: {{"faithfulness": <float>, "relevance": <float>, "reasoning": "<brief reason>"}}"""
+
+
+def load_golden_dataset(path: str | Path) -> list[EvalCase]:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    return [
+        EvalCase(
+            question=item["question"],
+            expected_answer=item.get("expected_answer"),
+            relevant_doc_ids=item.get("relevant_doc_ids"),
+            expected_section=item.get("expected_section"),
+            answerable=bool(item.get("answerable", True)),
+        )
+        for item in raw
+    ]
+
+
+def _tokens(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2}
+
+
+def evaluate_golden_pipeline(
+    pipeline: RAGPipeline,
+    cases: list[EvalCase],
+    top_k: int = 5,
+) -> dict[str, Any]:
+    """
+    Deterministic, reproducible RAGAS-style evaluation over a golden dataset
+    without requiring external paid LLM judge calls in CI.
+    """
+    verifier = FaithfulnessVerifier()
+    hits: list[float] = []
+    mrrs: list[float] = []
+    precisions: list[float] = []
+    recalls: list[float] = []
+    faithfulness_scores: list[float] = []
+    relevancy_scores: list[float] = []
+    refusal_checks: list[float] = []
+
+    for case in cases:
+        ranked: list[tuple[Chunk, float]] = pipeline.retriever.retrieve(case.question, top_k=top_k)
+
+        if not case.answerable:
+            res = pipeline.query(case.question, top_k=top_k, use_cache=False)
+            abstained = (
+                not ranked
+                or res.get("verification_badge") == "Not enough evidence"
+                or "enough reliable evidence" in res.get("answer", "").lower()
+            )
+            refusal_checks.append(1.0 if abstained else 0.0)
+            continue
+
+        # Answerable case: evaluate retrieval ranking
+        target_sec = (case.expected_section or "").lower()
+        rank_found: int | None = None
+        relevant_count = 0
+        for idx, (chunk, _) in enumerate(ranked, start=1):
+            sec = str(chunk.metadata.get("section", "")).lower()
+            is_rel = bool(target_sec and target_sec in sec) or bool(
+                case.expected_answer
+                and len(_tokens(case.expected_answer) & _tokens(chunk.text)) >= 2
+            )
+            if is_rel:
+                relevant_count += 1
+                if rank_found is None:
+                    rank_found = idx
+
+        hits.append(1.0 if rank_found is not None else 0.0)
+        mrrs.append(1.0 / rank_found if rank_found is not None else 0.0)
+        precisions.append(relevant_count / len(ranked) if ranked else 0.0)
+
+        if case.expected_answer and ranked:
+            exp_toks = _tokens(case.expected_answer)
+            ctx_toks = _tokens(" ".join(c.text for c, _ in ranked))
+            recalls.append(len(exp_toks & ctx_toks) / max(len(exp_toks), 1))
+        else:
+            recalls.append(0.0)
+
+        res = pipeline.query(case.question, top_k=top_k, use_cache=False)
+        ans = str(res.get("answer", ""))
+        if ranked:
+            v_res = verifier.verify(ans, ranked)
+            faithfulness_scores.append(v_res.faithfulness_score)
+        else:
+            faithfulness_scores.append(0.0)
+
+        if case.expected_answer:
+            exp_toks = _tokens(case.expected_answer)
+            ans_toks = _tokens(ans)
+            relevancy_scores.append(len(exp_toks & ans_toks) / max(len(exp_toks), 1))
+
+    def avg(xs: list[float]) -> float:
+        return round(sum(xs) / len(xs), 4) if xs else 0.0
+
+    return {
+        "total_cases": len(cases),
+        "answerable_cases": len(hits),
+        "unanswerable_cases": len(refusal_checks),
+        "hit_rate": avg(hits),
+        "mrr": avg(mrrs),
+        "context_precision": avg(precisions),
+        "context_recall": avg(recalls),
+        "faithfulness": avg(faithfulness_scores),
+        "answer_relevancy": avg(relevancy_scores),
+        "refusal_accuracy": avg(refusal_checks),
+    }
+
+
+def assert_quality_gate(
+    summary: dict[str, Any],
+    min_hit_rate: float = 0.80,
+    min_mrr: float = 0.70,
+    min_refusal_accuracy: float = 0.80,
+) -> None:
+    if summary["hit_rate"] < min_hit_rate:
+        raise AssertionError(f"Hit-rate {summary['hit_rate']} < {min_hit_rate}")
+    if summary["mrr"] < min_mrr:
+        raise AssertionError(f"MRR {summary['mrr']} < {min_mrr}")
+    if summary["refusal_accuracy"] < min_refusal_accuracy:
+        raise AssertionError(
+            f"Refusal accuracy {summary['refusal_accuracy']} < {min_refusal_accuracy}"
+        )
 
 
 class RAGEvaluator:

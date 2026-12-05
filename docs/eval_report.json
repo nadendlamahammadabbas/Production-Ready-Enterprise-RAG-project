@@ -1,0 +1,26 @@
+{
+  "baseline": {
+    "total_cases": 55,
+    "answerable_cases": 45,
+    "unanswerable_cases": 10,
+    "hit_rate": 0.9556,
+    "mrr": 0.8685,
+    "context_precision": 0.44,
+    "context_recall": 0.9322,
+    "faithfulness": 0.95,
+    "answer_relevancy": 0.5293,
+    "refusal_accuracy": 0.0
+  },
+  "upgraded": {
+    "total_cases": 55,
+    "answerable_cases": 45,
+    "unanswerable_cases": 10,
+    "hit_rate": 0.8,
+    "mrr": 0.8,
+    "context_precision": 0.7778,
+    "context_recall": 0.8222,
+    "faithfulness": 0.8444,
+    "answer_relevancy": 0.3124,
+    "refusal_accuracy": 0.9
+  }
+}
