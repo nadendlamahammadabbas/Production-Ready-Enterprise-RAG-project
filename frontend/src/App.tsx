@@ -13,6 +13,7 @@ import {
 } from "./api/client";
 import { asmrAudio } from "./audio/asmrAudio";
 import { EmptyState } from "./components/EmptyState";
+import { AuditLogisticsWorkspace } from "./components/AuditLogisticsWorkspace";
 import { MessageBubble } from "./components/MessageBubble";
 import { Sidebar } from "./components/Sidebar";
 import { SourcesDrawer } from "./components/SourcesDrawer";
@@ -33,6 +34,7 @@ export function App() {
   const [apiToken, setApiToken] = useState(() => localStorage.getItem("rag_token") || "my-test-token-123");
   const [answerStyle, setAnswerStyle] = useState<AnswerStyle>("auto");
   const [assistantMode, setAssistantMode] = useState<AssistantMode>("rag");
+  const [activeTab, setActiveTab] = useState<"chat" | "workspace">("chat");
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
@@ -307,9 +309,39 @@ export function App() {
                 : "Watson Orchestrate"}
             </span>
           </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab("chat")}
+              className={`px-2.5 py-1 text-xs rounded-md border ${
+                activeTab === "chat"
+                  ? "bg-brand-accent text-white border-transparent"
+                  : "border-hairline text-ink-secondary"
+              }`}
+            >
+              Chat
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("workspace")}
+              className={`px-2.5 py-1 text-xs rounded-md border ${
+                activeTab === "workspace"
+                  ? "bg-brand-accent text-white border-transparent"
+                  : "border-hairline text-ink-secondary"
+              }`}
+            >
+              Audit &amp; Logistics
+            </button>
+          </div>
           {statusNote && <span className="text-xs text-ink-muted">{statusNote}</span>}
         </header>
 
+        {activeTab === "workspace" ? (
+          <div className="flex-1 overflow-y-auto">
+            <AuditLogisticsWorkspace apiToken={apiToken} />
+          </div>
+        ) : (
+          <>
         <div className="flex-1 overflow-y-auto" aria-live="polite">
           {messages.length === 0 ? (
             <EmptyState onSelectPrompt={(p) => void sendPrompt(p)} />
@@ -419,6 +451,8 @@ export function App() {
             )}
           </form>
         </footer>
+          </>
+        )}
       </main>
 
       <SourcesDrawer sources={activeSources} onClose={() => setActiveSources(null)} />
