@@ -22,6 +22,13 @@ from src.generation.verifier import FaithfulnessVerifier
 from src.guardrails.engine import GuardrailEngine
 from src.ingestion.chunker import RecursiveChunker
 from src.ingestion.document_loader import Document, DocumentLoader
+from src.ingestion.extractors import extract_structured_document
+from src.ingestion.review_queue import HumanReviewQueue
+from src.ingestion.table_store import (
+    TableStore,
+    extract_tables_from_document,
+    tables_to_index_chunks,
+)
 from src.monitoring.logger import get_logger
 from src.monitoring.metrics import (
     CHUNKS_INDEXED,
@@ -54,6 +61,8 @@ class RAGPipeline:
         self.embedder = SentenceTransformerEmbedder.get_singleton()
         self.vector_store: BaseVectorStore = get_vector_store(namespace=namespace)
         self.bm25_index = BM25Index(namespace=namespace)
+        self.table_store = TableStore(namespace=namespace)
+        self.review_queue = HumanReviewQueue(namespace=namespace)
         self.retriever = HybridRetriever(
             namespace=namespace,
             vector_store=self.vector_store,
@@ -130,12 +139,36 @@ class RAGPipeline:
             }
 
         chunks = self.chunker.chunk_documents(new_docs)
+        table_count = 0
+        review_queued = 0
+        for doc in new_docs:
+            tables = extract_tables_from_document(doc)
+            if tables:
+                self.table_store.add_tables(tables)
+                chunks.extend(tables_to_index_chunks(tables, doc.metadata))
+                table_count += len(tables)
+            extracted = extract_structured_document(doc)
+            if extracted["low_confidence_fields"]:
+                self.review_queue.enqueue(
+                    doc_id=doc.doc_id,
+                    filename=str(doc.metadata.get("filename", "unknown")),
+                    doc_type=extracted["doc_type"],
+                    low_confidence_fields=extracted["low_confidence_fields"],
+                    extracted_fields=extracted["fields"],
+                    min_confidence=extracted["min_confidence"],
+                )
+                review_queued += 1
+        if table_count:
+            self.table_store.save()
+
         if not chunks:
             logger.warning("no_chunks_produced", num_documents=len(new_docs))
             return {
                 "documents_ingested": len(new_docs),
                 "chunks_indexed": 0,
                 "skipped_duplicates": skipped_duplicates,
+                "tables_extracted": table_count,
+                "review_queued": review_queued,
             }
 
         texts = [c.text for c in chunks]
@@ -167,11 +200,15 @@ class RAGPipeline:
             "documents_ingested": len(new_docs),
             "chunks_indexed": len(chunks),
             "skipped_duplicates": skipped_duplicates,
+            "tables_extracted": table_count,
+            "review_queued": review_queued,
         }
 
     def delete_document(self, doc_id: str) -> dict:
         removed = self.vector_store.delete_document(doc_id)
         self.vector_store.save()
+        if self.table_store.delete_by_doc_id(doc_id):
+            self.table_store.save()
         self.bm25_index.rebuild(self.vector_store.all_chunks())
         self.bm25_index.save()
         self.cache.invalidate_namespace(self.namespace)
