@@ -65,11 +65,10 @@ class TokenBudgetManager:
             else:
                 remaining = limit - used_tokens
                 if remaining >= 60:
-                    char_cap = remaining * 4
-                    trimmed = chunk.text[:char_cap].rsplit(" ", 1)[0].strip()
-                    if trimmed:
-                        selected.append((replace(chunk, text=trimmed + "..."), score))
-                        used_tokens += estimate_tokens(trimmed)
+                    compressed = self._compress_preserving_facts(chunk.text, remaining * 4)
+                    if compressed:
+                        selected.append((replace(chunk, text=compressed), score))
+                        used_tokens += estimate_tokens(compressed)
                 break
 
         stats = BudgetStats(
@@ -103,6 +102,31 @@ class TokenBudgetManager:
                 summary_parts.append(f"{role}: {snippet}")
         rolling_summary = " | ".join(summary_parts)
         return rolling_summary, recent
+
+    @staticmethod
+    def _compress_preserving_facts(text: str, char_cap: int) -> str:
+        """
+        Trim text to `char_cap` while prioritizing sentences that contain
+        numbers, ISO/slash dates, or [Source ...] citations.
+        """
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s.strip()]
+        if len(sentences) <= 1:
+            return text[:char_cap].rsplit(" ", 1)[0].strip()
+
+        fact_pat = re.compile(r"\d|\[Source\s+\d+|\b\d{4}-\d{2}-\d{2}\b")
+        fact_sents = [s for s in sentences if fact_pat.search(s)]
+        other_sents = [s for s in sentences if not fact_pat.search(s)]
+
+        kept: list[str] = []
+        used = 0
+        for sent in fact_sents + other_sents:
+            add_len = len(sent) + (1 if kept else 0)
+            if used + add_len <= char_cap:
+                kept.append(sent)
+                used += add_len
+        if kept:
+            return " ".join(kept)
+        return text[:char_cap].rsplit(" ", 1)[0].strip()
 
     @staticmethod
     def _is_near_duplicate(
