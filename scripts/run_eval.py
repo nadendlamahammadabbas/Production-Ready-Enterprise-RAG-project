@@ -12,6 +12,7 @@ eval_cases.json format:
 Usage:
     python scripts/run_eval.py --cases eval_cases.json --namespace default
 """
+
 import argparse
 import json
 import sys
@@ -19,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.evaluation.evaluator import RAGEvaluator, EvalCase
+from src.evaluation.evaluator import EvalCase, RAGEvaluator
 from src.monitoring.logger import configure_logging
 
 configure_logging()
