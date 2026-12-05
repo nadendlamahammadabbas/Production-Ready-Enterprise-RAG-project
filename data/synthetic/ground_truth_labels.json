@@ -1,0 +1,117 @@
+{
+  "seed": 42,
+  "org_id": "default",
+  "anomaly_count": 10,
+  "labels": [
+    {
+      "anomaly_id": "ANOM-01",
+      "anomaly_type": "global",
+      "domain": "finance",
+      "table_name": "general_ledger_entries",
+      "record_id": "GL-ANOM-GLOBAL-DR",
+      "expected_rule": "GL_GLOBAL_OUTLIER",
+      "amount_at_risk": "4850000.0000",
+      "currency": "INR",
+      "description": "Extreme global outlier GL posting of INR 4,850,000"
+    },
+    {
+      "anomaly_id": "ANOM-02",
+      "anomaly_type": "local",
+      "domain": "finance",
+      "table_name": "invoices",
+      "record_id": "INV-ANOM-LOCAL",
+      "expected_rule": "VENDOR_LOCAL_OUTLIER",
+      "amount_at_risk": "295000.0000",
+      "currency": "INR",
+      "description": "Invoice 10x above vendor VND-001 historical median"
+    },
+    {
+      "anomaly_id": "ANOM-03",
+      "anomaly_type": "duplicate",
+      "domain": "finance",
+      "table_name": "invoices",
+      "record_id": "INV-ANOM-DUP",
+      "expected_rule": "DUPLICATE_INVOICE",
+      "amount_at_risk": "23600.0000",
+      "currency": "INR",
+      "description": "Duplicate invoice number VINV-2026002 for vendor VND-003"
+    },
+    {
+      "anomaly_id": "ANOM-04",
+      "anomaly_type": "split_below_threshold",
+      "domain": "finance",
+      "table_name": "invoices",
+      "record_id": "INV-ANOM-SPLIT-1,INV-ANOM-SPLIT-2",
+      "expected_rule": "SPLIT_INVOICE_THRESHOLD",
+      "amount_at_risk": "98600.0000",
+      "currency": "INR",
+      "description": "Two same-day invoices to VND-002 just below 50,000 threshold"
+    },
+    {
+      "anomaly_id": "ANOM-05",
+      "anomaly_type": "price_mismatch",
+      "domain": "finance",
+      "table_name": "invoices",
+      "record_id": "INV-ANOM-PRICE",
+      "expected_rule": "THREE_WAY_MATCH_PRICE",
+      "amount_at_risk": "4500.0000",
+      "currency": "INR",
+      "description": "Invoice unit price 1450 exceeds PO-0003 unit price 1000"
+    },
+    {
+      "anomaly_id": "ANOM-06",
+      "anomaly_type": "late_delivery",
+      "domain": "logistics",
+      "table_name": "shipments",
+      "record_id": "SHP-ANOM-LATE",
+      "expected_rule": "OTIF_SLA_BREACH",
+      "amount_at_risk": "0.0000",
+      "currency": "INR",
+      "description": "Shipment delivered 6 days past promised ETA with 3 demurrage days"
+    },
+    {
+      "anomaly_id": "ANOM-07",
+      "anomaly_type": "ghost_vendor",
+      "domain": "finance",
+      "table_name": "invoices",
+      "record_id": "INV-ANOM-GHOST",
+      "expected_rule": "GHOST_VENDOR_CHECK",
+      "amount_at_risk": "76700.0000",
+      "currency": "INR",
+      "description": "Invoice paid to unverified vendor VND-GHOST-999 with missing tax_id"
+    },
+    {
+      "anomaly_id": "ANOM-08",
+      "anomaly_type": "rate_card_overcharge",
+      "domain": "logistics",
+      "table_name": "shipments",
+      "record_id": "SHP-ANOM-RATE",
+      "expected_rule": "FREIGHT_RATE_CARD_MATCH",
+      "amount_at_risk": "24500.0000",
+      "currency": "INR",
+      "description": "Freight billed 38,500 vs contracted rate card 14,000"
+    },
+    {
+      "anomaly_id": "ANOM-09",
+      "anomaly_type": "negative_stock",
+      "domain": "logistics",
+      "table_name": "inventory",
+      "record_id": "INVN-ANOM-NEG",
+      "expected_rule": "NEGATIVE_STOCK_CHECK",
+      "amount_at_risk": "18000.0000",
+      "currency": "INR",
+      "description": "Negative inventory balance (-18 units) for SKU-002 at WH-DEL"
+    },
+    {
+      "anomaly_id": "ANOM-10",
+      "anomaly_type": "wrong_tax",
+      "domain": "finance",
+      "table_name": "invoices",
+      "record_id": "INV-ANOM-TAX",
+      "expected_rule": "GST_RATE_VALIDATION",
+      "amount_at_risk": "1000.0000",
+      "currency": "INR",
+      "description": "Invoice charged 28% GST instead of 18% expected for SKU-001"
+    }
+  ]
+}
