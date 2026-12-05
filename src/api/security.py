@@ -119,3 +119,31 @@ def enforce_rate_limit(request: Request) -> None:
     else:
         client_id = request.client.host if request.client else "unknown"
     limiter.check(client_id)
+
+
+ROLE_PERMISSIONS: dict[str, set[str]] = {
+    "admin": {"read", "query", "ingest", "audit", "sql", "admin"},
+    "auditor": {"read", "query", "audit", "sql"},
+    "finance_manager": {"read", "query", "audit", "sql"},
+    "logistics_manager": {"read", "query", "audit", "sql"},
+    "viewer": {"read", "query"},
+}
+
+
+def authorize_role(role: str, required_permission: str) -> None:
+    """Enforce RBAC permission check, raising HTTP 403 on unauthorized role."""
+    perms = ROLE_PERMISSIONS.get(role.lower().strip(), set())
+    if required_permission not in perms:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role '{role}' lacks '{required_permission}' permission.",
+        )
+
+
+def enforce_org_access(caller_org_id: str, target_org_id: str) -> None:
+    """Enforce tenant/org isolation, raising HTTP 403 on cross-org access."""
+    if caller_org_id != target_org_id and caller_org_id != "global_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Cross-organization access denied ({caller_org_id} -> {target_org_id}).",
+        )
