@@ -7,14 +7,15 @@ Usage:
     python scripts/ingest_cli.py --dir ./data/raw --namespace default
     python scripts/ingest_cli.py --file ./report.pdf --namespace legal
 """
+
 import argparse
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.pipeline.rag_pipeline import RAGPipeline
 from src.monitoring.logger import configure_logging, get_logger
+from src.pipeline.rag_pipeline import RAGPipeline
 
 configure_logging()
 logger = get_logger(__name__)
@@ -32,10 +33,7 @@ def main():
 
     pipeline = RAGPipeline(namespace=args.namespace)
 
-    if args.dir:
-        result = pipeline.ingest_directory(args.dir)
-    else:
-        result = pipeline.ingest_file(args.file)
+    result = pipeline.ingest_directory(args.dir) if args.dir else pipeline.ingest_file(args.file)
 
     print(f"Ingestion complete: {result}")
 
