@@ -148,7 +148,7 @@ class TestPipelineAndRetrieverMocked:
 
             # Query after deletion returns abstention message
             empty_res = pipeline.query("What is the refund policy?")
-            assert "couldn't find any relevant information" in empty_res["answer"]
+            assert "enough reliable evidence" in empty_res["answer"]
 
         config.get_settings.cache_clear()
 
