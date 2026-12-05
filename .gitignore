@@ -14,5 +14,8 @@ data/processed/*
 .ruff_cache/
 .coverage
 htmlcov/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
 *.egg-info/
 .DS_Store
