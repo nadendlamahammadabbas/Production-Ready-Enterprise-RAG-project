@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     # "api_key" | "ibm_iam" | "hybrid" (accepts either static API_KEY or IBM IAM JWT)
     auth_mode: str = "hybrid"
     rate_limit_per_minute: int = 60
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
+    enforce_user_isolation: bool = False
+    database_path: Path = base_dir / "data" / "enterprise_rag.db"
 
     # --- IBM Cloud IAM ---
     ibm_cloud_api_key: str = ""
