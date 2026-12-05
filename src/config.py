@@ -61,7 +61,13 @@ class Settings(BaseSettings):
     hybrid_alpha: float = 0.5  # weight: alpha*vector_score + (1-alpha)*bm25_score
     fusion_method: str = "rrf"  # "rrf" (Reciprocal Rank Fusion) or "weighted"
     rrf_k: int = 60  # RRF smoothing constant
-    min_relevance_score: float = -10.0  # cross-encoder/fusion cutoff to filter noise
+    min_relevance_score: float = -2.0  # cross-encoder/fusion cutoff to filter noise
+    abstain_on_low_relevance: bool = True
+    expand_parent_context: bool = True
+    enable_query_rewrite: bool = True
+    enable_multi_query: bool = False
+    enable_hyde: bool = False
+    multi_query_count: int = 3
     rerank_model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     use_reranker: bool = True
 

@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -8,6 +8,10 @@ class QueryRequest(BaseModel):
     namespace: str = Field(default="default")
     top_k: int | None = Field(default=None, ge=1, le=20)
     use_cache: bool = Field(default=True)
+    filters: dict[str, Any] | None = Field(default=None)
+    chat_history: list[dict[str, str]] | None = Field(default=None)
+    enable_multi_query: bool | None = Field(default=None)
+    enable_hyde: bool | None = Field(default=None)
 
 
 class SourceRef(BaseModel):
