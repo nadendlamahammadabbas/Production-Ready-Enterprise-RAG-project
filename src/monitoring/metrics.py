@@ -58,3 +58,9 @@ IBM_BOB_REQUESTS = Counter(
 IBM_BOB_SECURITY_FLAGS = Counter(
     "rag_ibm_bob_security_flags_total", "IBM Bob security/governance flags triggered", ["category"]
 )
+GUARDRAIL_EVENTS = Counter(
+    "rag_guardrail_events_total", "OWASP LLM guardrail triggers", ["stage", "category"]
+)
+VERIFICATION_BADGES = Counter(
+    "rag_verification_badges_total", "Post-generation verification badges", ["badge"]
+)

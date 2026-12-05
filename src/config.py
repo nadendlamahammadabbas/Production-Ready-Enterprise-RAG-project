@@ -19,9 +19,16 @@ class Settings(BaseSettings):
     vector_index_dir: Path = base_dir / "data" / "vector_index"
 
     # --- LLM provider selection ---
-    # "anthropic" = Claude API (best quality, requires paid/trial API key)
-    # "ollama"    = free local model via Ollama (no API key, runs on your machine)
+    # "anthropic" | "ollama" | "openai" | "gemini"
     llm_provider: str = "anthropic"
+    llm_fallback_provider: str = ""  # optional fallback provider if primary fails
+    enable_structured_output: bool = True
+
+    # --- Guardrails & Faithfulness Verification (Phase 4) ---
+    enable_guardrails: bool = True
+    enable_faithfulness_verifier: bool = True
+    drop_unsupported_claims: bool = False
+    faithfulness_min_threshold: float = 0.5
 
     # --- Anthropic (only used if llm_provider == "anthropic") ---
     anthropic_api_key: str = ""
