@@ -315,7 +315,7 @@ export function App() {
               onClick={() => setActiveTab("chat")}
               className={`px-2.5 py-1 text-xs rounded-md border ${
                 activeTab === "chat"
-                  ? "bg-brand-accent text-white border-transparent"
+                  ? "bg-accent text-white border-transparent"
                   : "border-hairline text-ink-secondary"
               }`}
             >
@@ -326,7 +326,7 @@ export function App() {
               onClick={() => setActiveTab("workspace")}
               className={`px-2.5 py-1 text-xs rounded-md border ${
                 activeTab === "workspace"
-                  ? "bg-brand-accent text-white border-transparent"
+                  ? "bg-accent text-white border-transparent"
                   : "border-hairline text-ink-secondary"
               }`}
             >

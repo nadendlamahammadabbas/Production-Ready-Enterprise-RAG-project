@@ -104,7 +104,7 @@ export function AuditLogisticsWorkspace({ apiToken }: Props) {
             type="button"
             disabled={busy}
             onClick={() => void handleRunAudit()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md bg-brand-accent text-white hover:opacity-90"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md bg-accent text-white hover:opacity-90"
           >
             <Play className="w-3.5 h-3.5" /> Run Financial Audit
           </button>
@@ -201,7 +201,7 @@ export function AuditLogisticsWorkspace({ apiToken }: Props) {
           <button
             type="submit"
             disabled={busy}
-            className="px-3 py-1.5 text-xs rounded-md bg-brand-accent text-white"
+            className="px-3 py-1.5 text-xs rounded-md bg-accent text-white"
           >
             Run SQL
           </button>
