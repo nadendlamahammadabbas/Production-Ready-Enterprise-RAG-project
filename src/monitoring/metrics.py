@@ -64,3 +64,8 @@ GUARDRAIL_EVENTS = Counter(
 VERIFICATION_BADGES = Counter(
     "rag_verification_badges_total", "Post-generation verification badges", ["badge"]
 )
+AUDIT_FINDINGS_EMITTED = Counter(
+    "rag_audit_findings_total",
+    "Deterministic audit and logistics findings emitted",
+    ["domain", "severity", "rule"],
+)
