@@ -18,7 +18,12 @@ import requests
 
 from src.config import get_settings
 from src.generation.base_generator import BaseGenerator
-from src.generation.prompt_templates import SYSTEM_PROMPT, build_user_message
+from src.generation.prompt_templates import (
+    STRUCTURED_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    build_user_message,
+    parse_structured_response,
+)
 from src.ingestion.chunker import Chunk
 from src.monitoring.logger import get_logger
 from src.monitoring.metrics import LLM_LATENCY, LLM_TOKENS_USED
@@ -35,6 +40,7 @@ class OllamaGenerator(BaseGenerator):
         self.temperature = settings.llm_temperature
         self.max_tokens = settings.llm_max_tokens
         self.timeout = settings.ollama_timeout_seconds
+        self.structured_output = settings.enable_structured_output
         self._check_available()
 
     def _check_available(self) -> None:
@@ -62,11 +68,12 @@ class OllamaGenerator(BaseGenerator):
 
     def generate(self, query: str, ranked_chunks: list[tuple[Chunk, float]]) -> dict:
         user_message = build_user_message(query, ranked_chunks)
+        sys_prompt = STRUCTURED_SYSTEM_PROMPT if self.structured_output else SYSTEM_PROMPT
 
         payload = {
             "model": self.model,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_message},
             ],
             "stream": False,
@@ -105,6 +112,7 @@ class OllamaGenerator(BaseGenerator):
         answer_text = data.get("message", {}).get("content", "")
         if not answer_text:
             raise GenerationError(f"Ollama returned an empty response: {data}")
+        structured = parse_structured_response(answer_text, ranked_chunks)
 
         # Ollama reports token counts too, when available
         input_tokens = data.get("prompt_eval_count", 0)
@@ -125,7 +133,10 @@ class OllamaGenerator(BaseGenerator):
         ]
 
         return {
-            "answer": answer_text,
+            "answer": structured["answer"],
+            "citations": structured["citations"],
+            "confidence": structured["confidence"],
+            "used_chunks": structured["used_chunks"],
             "sources": sources,
             "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
         }

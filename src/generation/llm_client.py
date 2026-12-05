@@ -18,7 +18,12 @@ from tenacity import (
 
 from src.config import get_settings
 from src.generation.base_generator import BaseGenerator
-from src.generation.prompt_templates import SYSTEM_PROMPT, build_user_message
+from src.generation.prompt_templates import (
+    STRUCTURED_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    build_user_message,
+    parse_structured_response,
+)
 from src.ingestion.chunker import Chunk
 from src.monitoring.logger import get_logger
 from src.monitoring.metrics import LLM_LATENCY, LLM_TOKENS_USED
@@ -44,10 +49,12 @@ class ClaudeGenerator(BaseGenerator):
         self.max_tokens = settings.llm_max_tokens
         self.temperature = settings.llm_temperature
         self.max_retries = settings.llm_max_retries
+        self.structured_output = settings.enable_structured_output
 
     def generate(self, query: str, ranked_chunks: list[tuple[Chunk, float]]) -> dict:
-        """Returns {answer, sources, usage} — sources map back to chunk metadata for citation UI."""
+        """Returns {answer, sources, citations, confidence, used_chunks, usage}."""
         user_message = build_user_message(query, ranked_chunks)
+        sys_prompt = STRUCTURED_SYSTEM_PROMPT if self.structured_output else SYSTEM_PROMPT
 
         @retry(
             stop=stop_after_attempt(self.max_retries),
@@ -60,7 +67,7 @@ class ClaudeGenerator(BaseGenerator):
                 model=self.model,
                 max_tokens=self.max_tokens,
                 temperature=self.temperature,
-                system=SYSTEM_PROMPT,
+                system=sys_prompt,
                 messages=[{"role": "user", "content": user_message}],
             )
 
@@ -74,6 +81,7 @@ class ClaudeGenerator(BaseGenerator):
             LLM_LATENCY.observe(time.perf_counter() - start)
 
         answer_text = "".join(block.text for block in response.content if block.type == "text")
+        structured = parse_structured_response(answer_text, ranked_chunks)
 
         LLM_TOKENS_USED.labels(type="input").inc(response.usage.input_tokens)
         LLM_TOKENS_USED.labels(type="output").inc(response.usage.output_tokens)
@@ -91,7 +99,10 @@ class ClaudeGenerator(BaseGenerator):
         ]
 
         return {
-            "answer": answer_text,
+            "answer": structured["answer"],
+            "citations": structured["citations"],
+            "confidence": structured["confidence"],
+            "used_chunks": structured["used_chunks"],
             "sources": sources,
             "usage": {
                 "input_tokens": response.usage.input_tokens,
