@@ -1,0 +1,39 @@
+{
+  "version": "2026.1",
+  "effective_date": "2026-04-01",
+  "disclaimer": "Reference control rules for synthetic/decision-support evaluation only. Not legal, tax, or audit advice.",
+  "three_way_match": {
+    "price_tolerance_pct": "0.02",
+    "qty_tolerance_pct": "0.00",
+    "source_citation": "COSO Internal Control Framework — Procure-to-Pay Three-Way Match Control"
+  },
+  "split_invoice": {
+    "approval_threshold": "50000.00",
+    "currency": "INR",
+    "window_days": 1,
+    "source_citation": "ICAI SA 240 / Corporate Delegation of Authority Split-Transaction Control"
+  },
+  "gst_tds": {
+    "gst_rate_tolerance": "0.005",
+    "tds_194c_single_threshold": "30000.00",
+    "tds_194c_rate": "0.01",
+    "source_citation": "CBIC GST Tariff Schedule & Income Tax Act 1961 Sec 194C (reference thresholds for synthetic testbed)"
+  },
+  "benford": {
+    "min_sample_size": 25,
+    "chi_square_critical_0_05_df8": 15.507,
+    "source_citation": "Nigrini (2012) Benford's Law First-Digit Test (8 df, alpha=0.05)"
+  },
+  "outliers": {
+    "local_vendor_median_multiplier": "4.0",
+    "min_vendor_history": 3,
+    "gl_robust_z_threshold": "4.5",
+    "round_amount_divisor": "1000.00",
+    "source_citation": "ICAI SA 240 Journal Entry Testing & Isolation Forest Anomaly Detection"
+  },
+  "logistics": {
+    "rate_card_tolerance_pct": "0.05",
+    "demurrage_daily_rate_inr": "2500.00",
+    "source_citation": "ICC Incoterms 2020 & Carrier Rate-Card SLA"
+  }
+}
