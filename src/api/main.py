@@ -124,7 +124,15 @@ async def metrics():
 @app.post("/query", response_model=QueryResponse, dependencies=[Depends(verify_api_key)])
 async def query(req: QueryRequest, _rl=Depends(enforce_rate_limit)):
     pipeline = get_pipeline(req.namespace)
-    result = pipeline.query(req.question, top_k=req.top_k, use_cache=req.use_cache)
+    result = pipeline.query(
+        req.question,
+        top_k=req.top_k,
+        use_cache=req.use_cache,
+        chat_history=req.chat_history,
+        filters=req.filters,
+        enable_multi_query=req.enable_multi_query,
+        enable_hyde=req.enable_hyde,
+    )
     return QueryResponse(**result)
 
 

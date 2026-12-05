@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Any
 
 from src.cache.redis_cache import QueryCache
 from src.config import get_settings
@@ -159,21 +160,41 @@ class RAGPipeline:
 
     # ---------------- Query ----------------
 
-    def query(self, question: str, top_k: int | None = None, use_cache: bool = True) -> dict:
+    def query(
+        self,
+        question: str,
+        top_k: int | None = None,
+        use_cache: bool = True,
+        chat_history: list[dict[str, str]] | None = None,
+        filters: dict[str, Any] | None = None,
+        enable_multi_query: bool | None = None,
+        enable_hyde: bool | None = None,
+    ) -> dict:
         start = time.perf_counter()
         status = "success"
+        effective_cache = use_cache and not chat_history and not filters
         try:
-            if use_cache:
+            if effective_cache:
                 cached = self.cache.get(self.namespace, question)
                 if cached is not None:
                     cached["cached"] = True
                     return cached
 
-            ranked_chunks = self.retriever.retrieve(question, top_k=top_k)
+            ranked_chunks = self.retriever.retrieve(
+                question,
+                top_k=top_k,
+                chat_history=chat_history,
+                filters=filters,
+                enable_multi_query=enable_multi_query,
+                enable_hyde=enable_hyde,
+            )
 
             if not ranked_chunks:
                 response = {
-                    "answer": "I couldn't find any relevant information in the knowledge base to answer this question.",
+                    "answer": (
+                        "I couldn't find enough reliable evidence in the knowledge base "
+                        "to answer this question."
+                    ),
                     "sources": [],
                     "usage": {},
                     "cached": False,
@@ -183,7 +204,7 @@ class RAGPipeline:
             response = self.generator.generate(question, ranked_chunks)
             response["cached"] = False
 
-            if use_cache:
+            if effective_cache:
                 self.cache.set(self.namespace, question, response)
 
             return response
