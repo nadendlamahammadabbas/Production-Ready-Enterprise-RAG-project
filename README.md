@@ -1,20 +1,22 @@
-# Enterprise RAG System
+# Enterprise Finance Audit & Logistics RAG Assistant
 
-A production-grade Retrieval-Augmented Generation service: hybrid (vector + keyword)
-retrieval, cross-encoder reranking, grounded generation via Claude, caching, auth,
-rate limiting, observability, and an evaluation harness.
+A production-grade, auditable **Finance Auditing & Logistics Management** AI assistant combining grounded hybrid RAG over enterprise documents with deterministic `Decimal` analytics and read-only Text-to-SQL over structured ledgers and supply-chain data.
+
+> **Decision Support Notice:** Outputs are **flags for human review** (decision support only, not a formal audit opinion).
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-    Client["Client / IBM watsonx Orchestrate / IBM Bob"] --> API["FastAPI Layer (/query, /ingest/file, /orchestrate/*, /bob/*, /health)"]
-    API --> Auth["Auth & Rate Limiting (API Key + IBM Cloud IAM JWT)"]
-    Auth --> Pipeline["RAGPipeline (Orchestrator)"]
-    Pipeline --> Ingest["Ingestion (Loader -> RecursiveChunker -> Embedder)"]
-    Pipeline --> Hybrid["Hybrid Retriever (FAISS + BM25 + RRF + Cross-Encoder Reranker)"]
-    Pipeline --> Cache["Redis Cache (fails open)"]
-    Pipeline --> Gen["LLM Generator (Anthropic / Ollama / IBM Orchestrate / IBM Bob)"]
+    UI["React + TS UI (Chat, Findings Board, Dashboards, SQL Panel, Review Queue)"] --> API["FastAPI Gateway (JWT / IBM IAM + RBAC + Rate Limit)"]
+    API --> Guard["OWASP Guardrails & Fraud Refusal"]
+    Guard --> Router{"Query Router"}
+    Router -- Policy / Docs --> RAG["Hybrid RAG (FAISS + BM25 + RRF + Reranker)"]
+    Router -- Numeric / KPI --> SQL["Safe Read-Only Text-to-SQL"]
+    Router -- Audit / Logistics --> Engines["Deterministic Engines (Decimal Audit + PyOD + Logistics)"]
+    RAG & SQL & Engines --> Verifier["Numbers Rule & Faithfulness Verifier"]
+    Verifier --> AuditLog[("Hash-Chained Audit Log")]
+    Verifier --> UI
 ```
 
 **Retrieval flow**: query → embed → [FAISS vector search + BM25 keyword search in
