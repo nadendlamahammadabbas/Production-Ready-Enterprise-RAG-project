@@ -26,6 +26,13 @@ class SourceRef(BaseModel):
 class QueryResponse(BaseModel):
     answer: str
     sources: list[SourceRef] = []
+    citations: list[str] = []
+    confidence: float = 1.0
+    used_chunks: list[int] = []
+    verification_badge: str = "Verified"
+    faithfulness_score: float = 1.0
+    unsupported_claims: list[str] = []
+    guardrail_blocked: bool = False
     usage: dict = {}
     cached: bool = False
 

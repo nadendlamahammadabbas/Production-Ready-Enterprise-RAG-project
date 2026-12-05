@@ -14,6 +14,8 @@ from src.cache.redis_cache import QueryCache
 from src.config import get_settings
 from src.embeddings.embedder import SentenceTransformerEmbedder
 from src.generation.generator_factory import get_generator
+from src.generation.verifier import FaithfulnessVerifier
+from src.guardrails.engine import GuardrailEngine
 from src.ingestion.chunker import RecursiveChunker
 from src.ingestion.document_loader import Document, DocumentLoader
 from src.monitoring.logger import get_logger
@@ -50,6 +52,8 @@ class RAGPipeline:
         )
         self.generator = get_generator()
         self.cache = QueryCache()
+        self.guardrails = GuardrailEngine()
+        self.verifier = FaithfulnessVerifier()
 
     # ---------------- Ingestion ----------------
 
@@ -174,14 +178,36 @@ class RAGPipeline:
         status = "success"
         effective_cache = use_cache and not chat_history and not filters
         try:
+            clean_question = question
+            if self.settings.enable_guardrails:
+                in_check = self.guardrails.check_input(question)
+                if not in_check.allowed:
+                    return {
+                        "answer": (
+                            "Request blocked by security guardrails "
+                            f"({', '.join(in_check.violations)})."
+                        ),
+                        "sources": [],
+                        "citations": [],
+                        "confidence": 0.0,
+                        "used_chunks": [],
+                        "verification_badge": "Not enough evidence",
+                        "faithfulness_score": 0.0,
+                        "unsupported_claims": [],
+                        "guardrail_blocked": True,
+                        "usage": {},
+                        "cached": False,
+                    }
+                clean_question = in_check.sanitized_text
+
             if effective_cache:
-                cached = self.cache.get(self.namespace, question)
+                cached = self.cache.get(self.namespace, clean_question)
                 if cached is not None:
                     cached["cached"] = True
                     return cached
 
             ranked_chunks = self.retriever.retrieve(
-                question,
+                clean_question,
                 top_k=top_k,
                 chat_history=chat_history,
                 filters=filters,
@@ -193,19 +219,47 @@ class RAGPipeline:
                 response = {
                     "answer": (
                         "I couldn't find enough reliable evidence in the knowledge base "
-                        "to answer this question."
+                        "to answer this question. Could you clarify or upload relevant documents?"
                     ),
                     "sources": [],
+                    "citations": [],
+                    "confidence": 0.0,
+                    "used_chunks": [],
+                    "verification_badge": "Not enough evidence",
+                    "faithfulness_score": 0.0,
+                    "unsupported_claims": [],
+                    "guardrail_blocked": False,
                     "usage": {},
                     "cached": False,
                 }
                 return response
 
-            response = self.generator.generate(question, ranked_chunks)
+            if self.settings.enable_guardrails:
+                ranked_chunks = self.guardrails.sanitize_chunks(ranked_chunks)
+
+            response = self.generator.generate(clean_question, ranked_chunks)
             response["cached"] = False
+            response["guardrail_blocked"] = False
+
+            answer_str = str(response.get("answer", ""))
+            if self.settings.enable_guardrails:
+                out_check = self.guardrails.check_output(answer_str)
+                answer_str = out_check.sanitized_text
+
+            if self.settings.enable_faithfulness_verifier:
+                v_res = self.verifier.verify(answer_str, ranked_chunks)
+                response["answer"] = v_res.verified_answer
+                response["verification_badge"] = v_res.badge
+                response["faithfulness_score"] = v_res.faithfulness_score
+                response["unsupported_claims"] = v_res.unsupported_claims
+            else:
+                response["answer"] = answer_str
+                response.setdefault("verification_badge", "Verified")
+                response.setdefault("faithfulness_score", 1.0)
+                response.setdefault("unsupported_claims", [])
 
             if effective_cache:
-                self.cache.set(self.namespace, question, response)
+                self.cache.set(self.namespace, clean_question, response)
 
             return response
 
