@@ -29,6 +29,7 @@ class QueryResponse(BaseModel):
 class IngestResponse(BaseModel):
     documents_ingested: int
     chunks_indexed: int
+    skipped_duplicates: int = 0
 
 
 class DeleteResponse(BaseModel):

@@ -40,10 +40,19 @@ class Settings(BaseSettings):
     embedding_batch_size: int = 64
     embedding_dim: int = 768  # must match embedding_model_name's output dim
 
-    # --- Chunking ---
-    chunk_size: int = 800  # characters
-    chunk_overlap: int = 150  # characters
+    # --- Ingestion & Chunking ---
+    max_file_size_mb: int = 25
+    enable_ocr_fallback: bool = True
+    chunk_size: int = 600  # child chunk characters (precise retrieval)
+    chunk_overlap: int = 120  # characters
+    parent_chunk_size: int = 1600  # parent chunk characters (complete context)
+    enable_parent_child_chunking: bool = True
     min_chunk_size: int = 50
+
+    # --- Vector Store ---
+    vector_store_backend: str = "faiss"  # "faiss" | "qdrant" | "chroma"
+    qdrant_url: str = ""
+    qdrant_api_key: str = ""
 
     # --- Retrieval ---
     top_k_vector: int = 20  # candidates from vector search
