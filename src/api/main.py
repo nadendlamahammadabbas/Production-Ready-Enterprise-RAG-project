@@ -20,6 +20,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.concurrency import run_in_threadpool
 
 from src.api.dependencies import get_pipeline, get_storage, resolve_namespace
+from src.api.domain_router import router as domain_router
 from src.api.ibm_router import router as ibm_router
 from src.api.schemas import (
     ChatRequest,
@@ -77,6 +78,7 @@ app.add_middleware(
 )
 
 app.include_router(ibm_router)
+app.include_router(domain_router)
 
 
 @app.exception_handler(RAGBaseException)
