@@ -25,8 +25,9 @@ from src.monitoring.metrics import (
 )
 from src.retrieval.retriever import HybridRetriever
 from src.utils.exceptions import RAGBaseException
+from src.vectorstore.base import BaseVectorStore
 from src.vectorstore.bm25_index import BM25Index
-from src.vectorstore.vector_store import FAISSVectorStore
+from src.vectorstore.factory import get_vector_store
 
 logger = get_logger(__name__)
 
@@ -39,7 +40,7 @@ class RAGPipeline:
         self.loader = DocumentLoader()
         self.chunker = RecursiveChunker()
         self.embedder = SentenceTransformerEmbedder.get_singleton()
-        self.vector_store = FAISSVectorStore(namespace=namespace)
+        self.vector_store: BaseVectorStore = get_vector_store(namespace=namespace)
         self.bm25_index = BM25Index(namespace=namespace)
         self.retriever = HybridRetriever(
             namespace=namespace,
@@ -76,12 +77,47 @@ class RAGPipeline:
 
     def _ingest_documents(self, documents: list[Document]) -> dict:
         if not documents:
-            return {"documents_ingested": 0, "chunks_indexed": 0}
+            return {"documents_ingested": 0, "chunks_indexed": 0, "skipped_duplicates": 0}
 
-        chunks = self.chunker.chunk_documents(documents)
+        new_docs: list[Document] = []
+        skipped_duplicates = 0
+        seen_hashes: set[str] = set()
+
+        for doc in documents:
+            if doc.doc_id in seen_hashes or self.vector_store.has_document(doc.doc_id):
+                skipped_duplicates += 1
+                logger.info(
+                    "skipping_duplicate_document",
+                    doc_id=doc.doc_id,
+                    filename=doc.metadata.get("filename"),
+                )
+                continue
+            seen_hashes.add(doc.doc_id)
+
+            # Incremental re-indexing: remove stale versions of the same filename
+            filename = doc.metadata.get("filename")
+            if filename:
+                for old_id in self.vector_store.find_doc_ids_by_filename(filename):
+                    if old_id != doc.doc_id:
+                        self.vector_store.delete_document(old_id)
+
+            new_docs.append(doc)
+
+        if not new_docs:
+            return {
+                "documents_ingested": 0,
+                "chunks_indexed": 0,
+                "skipped_duplicates": skipped_duplicates,
+            }
+
+        chunks = self.chunker.chunk_documents(new_docs)
         if not chunks:
-            logger.warning("no_chunks_produced", num_documents=len(documents))
-            return {"documents_ingested": len(documents), "chunks_indexed": 0}
+            logger.warning("no_chunks_produced", num_documents=len(new_docs))
+            return {
+                "documents_ingested": len(new_docs),
+                "chunks_indexed": 0,
+                "skipped_duplicates": skipped_duplicates,
+            }
 
         texts = [c.text for c in chunks]
         embeddings = self.embedder.embed_texts(texts)
@@ -97,16 +133,21 @@ class RAGPipeline:
         # Re-ingestion invalidates cached answers that may now be stale
         self.cache.invalidate_namespace(self.namespace)
 
-        DOCUMENTS_INGESTED.labels(namespace=self.namespace).inc(len(documents))
+        DOCUMENTS_INGESTED.labels(namespace=self.namespace).inc(len(new_docs))
         CHUNKS_INDEXED.labels(namespace=self.namespace).inc(len(chunks))
 
         logger.info(
             "ingestion_complete",
             namespace=self.namespace,
-            documents=len(documents),
+            documents=len(new_docs),
             chunks=len(chunks),
+            skipped_duplicates=skipped_duplicates,
         )
-        return {"documents_ingested": len(documents), "chunks_indexed": len(chunks)}
+        return {
+            "documents_ingested": len(new_docs),
+            "chunks_indexed": len(chunks),
+            "skipped_duplicates": skipped_duplicates,
+        }
 
     def delete_document(self, doc_id: str) -> dict:
         removed = self.vector_store.delete_document(doc_id)

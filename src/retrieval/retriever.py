@@ -17,8 +17,9 @@ from src.monitoring.logger import get_logger
 from src.monitoring.metrics import RETRIEVAL_LATENCY
 from src.retrieval.reranker import CrossEncoderReranker
 from src.utils.exceptions import RetrievalError
+from src.vectorstore.base import BaseVectorStore
 from src.vectorstore.bm25_index import BM25Index
-from src.vectorstore.vector_store import FAISSVectorStore
+from src.vectorstore.factory import get_vector_store
 
 logger = get_logger(__name__)
 
@@ -36,7 +37,7 @@ class HybridRetriever:
     def __init__(
         self,
         namespace: str = "default",
-        vector_store: FAISSVectorStore | None = None,
+        vector_store: BaseVectorStore | None = None,
         bm25_index: BM25Index | None = None,
     ):
         settings = get_settings()
@@ -44,7 +45,7 @@ class HybridRetriever:
         self.settings = settings
         self.embedder = SentenceTransformerEmbedder.get_singleton()
         # Reuse caller-owned indexes when provided so live ingestions are immediately searchable
-        self.vector_store = vector_store or FAISSVectorStore(namespace=namespace)
+        self.vector_store: BaseVectorStore = vector_store or get_vector_store(namespace=namespace)
         self.bm25_index = bm25_index or BM25Index(namespace=namespace)
         self.reranker = CrossEncoderReranker.get_singleton() if settings.use_reranker else None
 
