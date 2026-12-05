@@ -11,9 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from src.cache.redis_cache import QueryCache
+from src.cache.semantic_cache import SemanticCache
 from src.config import get_settings
 from src.embeddings.embedder import SentenceTransformerEmbedder
+from src.generation.adaptive import AdaptiveAnswerPlanner, AnswerStyle
 from src.generation.generator_factory import get_generator
+from src.generation.token_budget import TokenBudgetManager
 from src.generation.verifier import FaithfulnessVerifier
 from src.guardrails.engine import GuardrailEngine
 from src.ingestion.chunker import RecursiveChunker
@@ -52,8 +55,13 @@ class RAGPipeline:
         )
         self.generator = get_generator()
         self.cache = QueryCache()
+        self.semantic_cache = SemanticCache()
         self.guardrails = GuardrailEngine()
         self.verifier = FaithfulnessVerifier()
+        self.adaptive_planner = AdaptiveAnswerPlanner(
+            default_style=self.settings.default_answer_style  # type: ignore[arg-type]
+        )
+        self.budget_manager = TokenBudgetManager()
 
     # ---------------- Ingestion ----------------
 
@@ -137,6 +145,7 @@ class RAGPipeline:
 
         # Re-ingestion invalidates cached answers that may now be stale
         self.cache.invalidate_namespace(self.namespace)
+        self.semantic_cache.invalidate_namespace(self.namespace)
 
         DOCUMENTS_INGESTED.labels(namespace=self.namespace).inc(len(new_docs))
         CHUNKS_INDEXED.labels(namespace=self.namespace).inc(len(chunks))
@@ -160,6 +169,7 @@ class RAGPipeline:
         self.bm25_index.rebuild(self.vector_store.all_chunks())
         self.bm25_index.save()
         self.cache.invalidate_namespace(self.namespace)
+        self.semantic_cache.invalidate_namespace(self.namespace)
         return {"chunks_removed": removed}
 
     # ---------------- Query ----------------
@@ -173,10 +183,15 @@ class RAGPipeline:
         filters: dict[str, Any] | None = None,
         enable_multi_query: bool | None = None,
         enable_hyde: bool | None = None,
+        session_id: str | None = None,
+        answer_style: AnswerStyle | None = None,
     ) -> dict:
         start = time.perf_counter()
         status = "success"
-        effective_cache = use_cache and not chat_history and not filters
+        plan = self.adaptive_planner.plan(
+            question, session_id=session_id, requested_style=answer_style
+        )
+        effective_cache = use_cache and not chat_history and not filters and not answer_style
         try:
             clean_question = question
             if self.settings.enable_guardrails:
@@ -195,6 +210,11 @@ class RAGPipeline:
                         "faithfulness_score": 0.0,
                         "unsupported_claims": [],
                         "guardrail_blocked": True,
+                        "intent": plan.intent,
+                        "style": plan.style,
+                        "cache_type": "none",
+                        "latency_ms": round((time.perf_counter() - start) * 1000, 2),
+                        "token_stats": {},
                         "usage": {},
                         "cached": False,
                     }
@@ -204,12 +224,25 @@ class RAGPipeline:
                 cached = self.cache.get(self.namespace, clean_question)
                 if cached is not None:
                     cached["cached"] = True
+                    cached["cache_type"] = "exact"
+                    cached["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
                     return cached
 
+            query_emb = None
+            if effective_cache and self.semantic_cache.enabled:
+                query_emb = self.embedder.embed_query(clean_question)
+                sem_cached = self.semantic_cache.get(self.namespace, query_emb)
+                if sem_cached is not None:
+                    sem_cached["cached"] = True
+                    sem_cached["cache_type"] = "semantic"
+                    sem_cached["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
+                    return sem_cached
+
+            rolling_summary, recent_history = self.budget_manager.compress_history(chat_history)
             ranked_chunks = self.retriever.retrieve(
                 clean_question,
                 top_k=top_k,
-                chat_history=chat_history,
+                chat_history=recent_history or None,
                 filters=filters,
                 enable_multi_query=enable_multi_query,
                 enable_hyde=enable_hyde,
@@ -229,6 +262,11 @@ class RAGPipeline:
                     "faithfulness_score": 0.0,
                     "unsupported_claims": [],
                     "guardrail_blocked": False,
+                    "intent": plan.intent,
+                    "style": plan.style,
+                    "cache_type": "none",
+                    "latency_ms": round((time.perf_counter() - start) * 1000, 2),
+                    "token_stats": {},
                     "usage": {},
                     "cached": False,
                 }
@@ -237,9 +275,25 @@ class RAGPipeline:
             if self.settings.enable_guardrails:
                 ranked_chunks = self.guardrails.sanitize_chunks(ranked_chunks)
 
-            response = self.generator.generate(clean_question, ranked_chunks)
+            packed_chunks, budget_stats = self.budget_manager.pack_context(ranked_chunks)
+
+            gen_query = f"{clean_question}\n[Format guidance: {plan.instruction}]"
+            if rolling_summary:
+                gen_query = f"[Prior conversation summary: {rolling_summary}]\n{gen_query}"
+
+            response = self.generator.generate(gen_query, packed_chunks)
             response["cached"] = False
+            response["cache_type"] = "none"
             response["guardrail_blocked"] = False
+            response["intent"] = plan.intent
+            response["style"] = plan.style
+            response["token_stats"] = {
+                "context_tokens_before": budget_stats.tokens_before,
+                "context_tokens_after": budget_stats.tokens_after,
+                "tokens_saved": budget_stats.tokens_saved,
+                "chunks_kept": budget_stats.chunks_kept,
+                "chunks_dropped": budget_stats.chunks_dropped,
+            }
 
             answer_str = str(response.get("answer", ""))
             if self.settings.enable_guardrails:
@@ -247,7 +301,7 @@ class RAGPipeline:
                 answer_str = out_check.sanitized_text
 
             if self.settings.enable_faithfulness_verifier:
-                v_res = self.verifier.verify(answer_str, ranked_chunks)
+                v_res = self.verifier.verify(answer_str, packed_chunks)
                 response["answer"] = v_res.verified_answer
                 response["verification_badge"] = v_res.badge
                 response["faithfulness_score"] = v_res.faithfulness_score
@@ -258,8 +312,12 @@ class RAGPipeline:
                 response.setdefault("faithfulness_score", 1.0)
                 response.setdefault("unsupported_claims", [])
 
+            response["latency_ms"] = round((time.perf_counter() - start) * 1000, 2)
+
             if effective_cache:
                 self.cache.set(self.namespace, clean_question, response)
+                if query_emb is not None:
+                    self.semantic_cache.set(self.namespace, query_emb, response)
 
             return response
 

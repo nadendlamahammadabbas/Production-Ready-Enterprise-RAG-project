@@ -132,6 +132,8 @@ async def query(req: QueryRequest, _rl=Depends(enforce_rate_limit)):
         filters=req.filters,
         enable_multi_query=req.enable_multi_query,
         enable_hyde=req.enable_hyde,
+        session_id=req.session_id,
+        answer_style=req.answer_style,
     )
     return QueryResponse(**result)
 

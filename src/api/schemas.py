@@ -12,6 +12,10 @@ class QueryRequest(BaseModel):
     chat_history: list[dict[str, str]] | None = Field(default=None)
     enable_multi_query: bool | None = Field(default=None)
     enable_hyde: bool | None = Field(default=None)
+    session_id: str | None = Field(default=None)
+    answer_style: Literal["auto", "concise", "detailed", "beginner", "expert"] | None = Field(
+        default=None
+    )
 
 
 class SourceRef(BaseModel):
@@ -33,6 +37,11 @@ class QueryResponse(BaseModel):
     faithfulness_score: float = 1.0
     unsupported_claims: list[str] = []
     guardrail_blocked: bool = False
+    intent: str = "quick_fact"
+    style: str = "auto"
+    cache_type: str = "none"
+    latency_ms: float = 0.0
+    token_stats: dict = {}
     usage: dict = {}
     cached: bool = False
 
