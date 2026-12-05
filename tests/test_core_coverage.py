@@ -134,6 +134,10 @@ class TestPipelineAndRetrieverMocked:
             assert res_ingest["documents_ingested"] == 1
             assert res_ingest["chunks_indexed"] >= 1
 
+            res_greet = pipeline.query("hello")
+            assert "Enterprise RAG assistant" in res_greet["answer"]
+            assert res_greet["verification_badge"] == "Verified"
+
             res_query = pipeline.query("What is the refund policy?")
             assert "30 days" in res_query["answer"]
             assert res_query["cached"] is False

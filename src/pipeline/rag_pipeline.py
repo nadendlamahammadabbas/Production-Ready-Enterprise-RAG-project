@@ -6,6 +6,7 @@ retrieval, caching, and generation together.
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,11 @@ from src.vectorstore.bm25_index import BM25Index
 from src.vectorstore.factory import get_vector_store
 
 logger = get_logger(__name__)
+
+_GREETING_RE = re.compile(
+    r"^(hi|hello|hey|good\s+(morning|afternoon|evening)|greetings|thanks|thank\s+you|help|what\s+can\s+you\s+do)[!?.]*$",
+    re.IGNORECASE,
+)
 
 
 class RAGPipeline:
@@ -219,6 +225,44 @@ class RAGPipeline:
                         "cached": False,
                     }
                 clean_question = in_check.sanitized_text
+
+            if _GREETING_RE.match(clean_question.strip()):
+                doc_names = sorted(
+                    {
+                        str(c.metadata.get("filename", "unknown"))
+                        for c in self.vector_store.all_chunks()
+                    }
+                )
+                if doc_names:
+                    docs_list = ", ".join(f"`{d}`" for d in doc_names[:8])
+                    greeting_reply = (
+                        "Hello! I'm your Enterprise RAG assistant. I can answer grounded "
+                        f"questions across {len(doc_names)} indexed document(s): {docs_list}. "
+                        "Ask me anything about your policies, security, IBM Cloud, or architecture!"
+                    )
+                else:
+                    greeting_reply = (
+                        "Hello! I'm your Enterprise RAG assistant. Upload a document using "
+                        "the attach button or sidebar, and I'll answer questions grounded in it."
+                    )
+                return {
+                    "answer": greeting_reply,
+                    "sources": [],
+                    "citations": [],
+                    "confidence": 1.0,
+                    "used_chunks": [],
+                    "verification_badge": "Verified",
+                    "faithfulness_score": 1.0,
+                    "unsupported_claims": [],
+                    "guardrail_blocked": False,
+                    "intent": "quick_fact",
+                    "style": plan.style,
+                    "cache_type": "none",
+                    "latency_ms": round((time.perf_counter() - start) * 1000, 2),
+                    "token_stats": {},
+                    "usage": {},
+                    "cached": False,
+                }
 
             if effective_cache:
                 cached = self.cache.get(self.namespace, clean_question)
