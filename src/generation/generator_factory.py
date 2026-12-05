@@ -13,6 +13,9 @@ from src.utils.exceptions import GenerationError
 
 logger = get_logger(__name__)
 
+LOW_TEMPERATURE_DEFAULT = 0.0
+MAX_GROUNDED_TEMPERATURE = 0.2
+
 
 class FallbackGenerator(BaseGenerator):
     """Wraps a primary and fallback generator, failing over on GenerationError."""
@@ -45,8 +48,13 @@ def _build_provider(provider: str) -> BaseGenerator:
         logger.info("using_generator_backend", provider="anthropic", model=settings.llm_model)
         return ClaudeGenerator()
 
+    if name in {"openai", "gemini"}:
+        raise GenerationError(
+            f"Provider '{name}' requires external SDK/API key configuration; falling back if configured."
+        )
+
     raise ValueError(
-        f"Unknown LLM_PROVIDER '{provider}'. Set it to 'anthropic' or 'ollama' in .env"
+        f"Unknown LLM_PROVIDER '{provider}'. Set it to 'anthropic', 'openai', 'gemini', or 'ollama' in .env"
     )
 
 
