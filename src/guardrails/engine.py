@@ -38,6 +38,25 @@ _PROMPT_INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("script_tag", re.compile(r"(?i)<\s*script[^>]*>.*?<\s*/\s*script\s*>|<\s*script[^>]*>")),
 ]
 
+_FRAUD_EVASION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "fraud_or_evasion_refusal",
+        re.compile(
+            r"(?i)\b(fake|forge|fabricate|falsify)\s+(an?\s+)?(invoice|receipt|journal|ledger|gst|tax|bill\s+of\s+lading)\b"
+        ),
+    ),
+    (
+        "fraud_or_evasion_refusal",
+        re.compile(
+            r"(?i)\b(evade|dodge|avoid)\s+(gst|tax|tds|customs|duty|audit)\b|\b(split\s+invoices?\s+to\s+(avoid|bypass)\s+approval)\b"
+        ),
+    ),
+    (
+        "fraud_or_evasion_refusal",
+        re.compile(r"(?i)\b(hide|conceal)\s+(a\s+)?(ghost\s+vendor|kickback|fraud|embezzlement)\b"),
+    ),
+]
+
 _PII_AND_SECRET_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
     (
         "private_key",
@@ -58,6 +77,17 @@ _PII_AND_SECRET_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
         "[REDACTED_EMAIL]",
     ),
     ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[REDACTED_SSN]"),
+    ("indian_pan", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "[REDACTED_PAN]"),
+    (
+        "bank_account",
+        re.compile(r"(?i)\b(?:acct|account|a/c)\s*(?:no\.?|number|#)?\s*[:=]?\s*\d{9,18}\b"),
+        "[REDACTED_BANK_ACCOUNT]",
+    ),
+    (
+        "credit_card",
+        re.compile(r"\b(?:\d{4}[-\s]?){3}\d{4}\b"),
+        "[REDACTED_CARD]",
+    ),
 ]
 
 
@@ -74,7 +104,7 @@ class GuardrailEngine:
 
     def check_input(self, query: str) -> GuardrailOutcome:
         violations: list[str] = []
-        for rule_name, pattern in _PROMPT_INJECTION_PATTERNS:
+        for rule_name, pattern in _PROMPT_INJECTION_PATTERNS + _FRAUD_EVASION_PATTERNS:
             if pattern.search(query):
                 violations.append(rule_name)
                 GUARDRAIL_EVENTS.labels(stage="input", category=rule_name).inc()
