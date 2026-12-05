@@ -8,6 +8,7 @@ alembic==1.13.3
 # --- Document processing ---
 pypdf==4.3.1
 python-docx==1.1.2
+openpyxl==3.1.5
 beautifulsoup4==4.12.3
 unstructured==0.15.0
 markdown==3.6

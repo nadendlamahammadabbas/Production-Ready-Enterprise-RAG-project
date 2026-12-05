@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     # --- Ingestion & Chunking ---
     max_file_size_mb: int = 25
     enable_ocr_fallback: bool = True
+    min_extraction_confidence: float = 0.75
     chunk_size: int = 600  # child chunk characters (precise retrieval)
     chunk_overlap: int = 120  # characters
     parent_chunk_size: int = 1600  # parent chunk characters (complete context)
