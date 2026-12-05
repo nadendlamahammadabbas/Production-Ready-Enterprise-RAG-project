@@ -42,17 +42,28 @@ class SemanticCache:
         self._entries: dict[str, deque[_SemanticEntry]] = defaultdict(deque)
         self._lock = threading.Lock()
 
-    def get(self, namespace: str, query_embedding: np.ndarray) -> dict[str, Any] | None:
+    @staticmethod
+    def _cache_key(namespace: str, data_version: str = "v1", role: str = "general") -> str:
+        return f"{namespace}::{data_version}::{role}"
+
+    def get(
+        self,
+        namespace: str,
+        query_embedding: np.ndarray,
+        data_version: str = "v1",
+        role: str = "general",
+    ) -> dict[str, Any] | None:
         if not self.enabled or query_embedding.size == 0:
             return None
 
+        key = self._cache_key(namespace, data_version=data_version, role=role)
         now = time.time()
         norm_q = self._normalize(query_embedding)
         best_score = -1.0
         best_resp: dict[str, Any] | None = None
 
         with self._lock:
-            entries = self._entries.get(namespace)
+            entries = self._entries.get(key)
             if not entries:
                 CACHE_MISSES.inc()
                 return None
@@ -78,9 +89,17 @@ class SemanticCache:
         CACHE_MISSES.inc()
         return None
 
-    def set(self, namespace: str, query_embedding: np.ndarray, response: dict[str, Any]) -> None:
+    def set(
+        self,
+        namespace: str,
+        query_embedding: np.ndarray,
+        response: dict[str, Any],
+        data_version: str = "v1",
+        role: str = "general",
+    ) -> None:
         if not self.enabled or query_embedding.size == 0:
             return
+        key = self._cache_key(namespace, data_version=data_version, role=role)
         norm_q = self._normalize(query_embedding)
         entry = _SemanticEntry(
             embedding=norm_q,
@@ -88,14 +107,17 @@ class SemanticCache:
             expires_at=time.time() + self.ttl,
         )
         with self._lock:
-            entries = self._entries[namespace]
+            entries = self._entries[key]
             entries.append(entry)
             while len(entries) > self.max_entries:
                 entries.popleft()
 
     def invalidate_namespace(self, namespace: str) -> None:
         with self._lock:
-            self._entries.pop(namespace, None)
+            prefix = f"{namespace}::"
+            to_remove = [k for k in self._entries if k == namespace or k.startswith(prefix)]
+            for k in to_remove:
+                self._entries.pop(k, None)
 
     @staticmethod
     def _normalize(vec: np.ndarray) -> np.ndarray:
