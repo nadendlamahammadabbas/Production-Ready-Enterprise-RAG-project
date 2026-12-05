@@ -78,10 +78,17 @@ class Settings(BaseSettings):
     rerank_model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     use_reranker: bool = True
 
+    # --- Adaptive Answers & Token Optimization (Phase 5) ---
+    context_token_budget: int = 2400
+    history_recent_turns: int = 4
+    default_answer_style: str = "auto"
+
     # --- Caching ---
     redis_url: str = "redis://localhost:6379/0"
     cache_ttl_seconds: int = 3600
     enable_cache: bool = True
+    enable_semantic_cache: bool = True
+    semantic_cache_threshold: float = 0.92
 
     # --- API & Auth ---
     api_host: str = "0.0.0.0"
